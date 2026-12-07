@@ -1,39 +1,29 @@
-# Glance
+# Glance · 刘海小抽屉
 
-A small calendar drawer for the MacBook notch. Hover to see what’s next and how many timed items remain today. When a meeting is close, join from the notch.
+[English](README.en.md) · [源码预览版](https://github.com/syz-123/glance-notch/releases/tag/v0.13.0)
 
-## Try the release candidate from source
+**下一件事，抬眼就知道。开会前，点一下就进去。**
 
-Requirements: an Apple silicon Mac running macOS 26 or later, and Xcode or Command Line Tools with the macOS 26 SDK.
+鼠标在 MacBook 刘海上停一下，就能看到今天的日期、当前温度，和下一件要做的事。比如 **14:00 项目评审 +3**，意思是评审之后，今天还有三项定时安排。想看完整日程，点开往下滚。看完，抽屉收回去。
+
+## 你会在哪些时候用到它？
+
+- **快开会了，入口就在刘海。** 会前先短暂提示，最后三分钟出现 **Join**。如果日历邀请里有可识别的链接，点一下就交给腾讯会议、Teams、Zoom、Google Meet、飞书／Lark 或钉钉打开。
+- **挑一天出门，顺手看看会不会下雨。** 展开月历看哪天有安排，彩点沿用 Apple Calendar 的日历颜色。天气一栏有近期降水概率，点开能看七天预报，也能换城市。
+- **刚截的图，放一下就走。** 把截图拖到刘海暂存，切到聊天或文档再拖出来。Glance 暂存的是副本，可点 **Keep** 保留，未保留的副本会在 24 小时后由应用清理时移到废纸篓。
+- **想到一件事，随手记下来。** 在抽屉里新建 Apple Calendar 事件或 Apple Reminders 提醒。装了 Daily Queue 还可以直接建 Project Task。
+
+需要共享屏幕或公开演示时，可以手动打开 **Presentation Mode**，收起抽屉并暂停会议提示。自动识别取决于会议应用和系统权限。
+
+## 试用
+
+目前发布的是 **源码预览**。需要 **Apple Silicon Mac、macOS 26 或更新版本，以及带 macOS 26 SDK 的 Xcode 或命令行工具**。下载并解压源码后，在项目目录运行：
 
 ```sh
 ./build.sh
 open build/Glance.app
 ```
 
-The local build is ad hoc signed. A notarized download is pending.
+本地构建使用 ad hoc 签名。已公证的应用下载包待发布。Calendar、Reminders、定位和可选的自动演示检测会按功能申请权限。天气由 [Open-Meteo](https://open-meteo.com/) 提供。更多权限和验证细节见 [英文说明](README.en.md)。
 
-## What it does
-
-- **Up Next.** See the next timed item and the number that follow it. Click through to scroll the day’s agenda or open a supported meeting invitation.
-- **Meeting countdown.** Recognizes common invite links for Tencent Meeting, Teams, Zoom, Google Meet, Feishu/Lark and DingTalk. The notch briefly shows the 30-, 15-, 10-, 5- and 4-minute cues, then shows **Join** for the final three minutes. Calendar invitations must include a recognizable link.
-- **Calendar and Reminders.** Browse a month, open Apple Calendar, and create a timed or all-day event in your default calendar. Quick reminders save to Apple Reminders. If Daily Queue is installed, Glance can also read its local Project Tasks and create tasks via its command-line interface.
-- **Weather.** Use a saved city or your approximate location. The hover strip shows current temperature and a near-term chance of precipitation when available. Forecasts are provided by [Open-Meteo](https://open-meteo.com/).
-- **File Shelf.** Drop a file to keep a local copy. Unpinned copies are moved to Trash after 24 hours when Glance runs its cleanup.
-- **Presentation Mode.** Manually hide the drawer and meeting cues during screen sharing or presentations. Optional detection covers specific app states, with availability depending on permissions and the meeting client.
-
-## Permissions and data
-
-Calendar and Reminders access are requested when you connect them. Current Location requires Location Services and sends approximate coordinates to the forecast provider. A city search sends the city name to the geocoding provider. Optional meeting and slide-show detection uses Accessibility or Automation for the supported apps. Glance checks calendar details and meeting links locally and opens an invite only when you click **Join**.
-
-Use the manual **Presentation Mode** before sharing sensitive material. Automatic detection varies by app and does not cover every sharing method.
-
-## Validation
-
-The build runs checks for date ranges, link recognition, hourly forecast selection, and meeting-cue timing. To run the window smoke test in an active macOS desktop session:
-
-```sh
-build/Glance.app/Contents/MacOS/Glance --interface-test
-```
-
-The smoke test uses example data. It does not create real events, reminders, or meetings.
+代码使用 [MIT 许可证](LICENSE)。
