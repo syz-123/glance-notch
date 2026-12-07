@@ -1,5 +1,8 @@
-# Glance 0.13.0 release candidate
+# Glance 0.16.0 · File Shelf
 
-This is the first build prepared for public distribution. It packages Glance separately from the original personal build. Quick events go to the system default calendar. Birthday decoration is optional, and the Daily Queue project-task option appears only when its local integration is available.
+- 悬停条常驻托盘入口，空托盘也能打开。
+- 截图省略文件名开头的 Screenshot，悬停文件名显示缩略图。
+- 一键另存到桌面，同名副本自动加编号。
+- 可以自行将 macOS 的截图目录设为 Glance 的专用目录。当天截图跨过午夜后会清理到废纸篓，已保留的截图和录屏会保留。
 
-The candidate uses ad hoc signing. Before publishing a downloadable app, obtain Developer ID signing and notarization, verify first launch with a clean account, and test live Calendar and Reminders permissions. Test the meeting clients and display arrangements to be included in the release claims.
+This is a source preview. See the README for the build requirements and screenshot-folder setup. A notarized macOS download is pending.

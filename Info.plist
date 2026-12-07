@@ -13,9 +13,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.13.0</string>
+	<string>0.16.0</string>
 	<key>CFBundleVersion</key>
-	<string>13</string>
+	<string>16</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
 	<key>LSUIElement</key>
@@ -24,6 +24,8 @@
 	<string>Glance checks for a Google Meet room in Chrome or a slide show in Keynote or PowerPoint so it can hide the drawer during a presentation.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Glance reads Calendar events to show your next appointment.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Save a copy to Desktop when you click the File Shelf save button.</string>
 	<key>NSLocationUsageDescription</key>
 	<string>Use your approximate location to show local weather.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

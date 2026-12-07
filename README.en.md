@@ -19,8 +19,12 @@ The local build is ad hoc signed. A notarized download is pending.
 - **Meeting countdown.** Recognizes common invite links for Tencent Meeting, Teams, Zoom, Google Meet, Feishu/Lark and DingTalk. The notch briefly shows the 30-, 15-, 10-, 5- and 4-minute cues, then shows **Join** for the final three minutes. Calendar invitations must include a recognizable link.
 - **Calendar and Reminders.** Browse a month, open Apple Calendar, and create a timed or all-day event in your default calendar. Quick reminders save to Apple Reminders. If Daily Queue is installed, Glance can also read its local Project Tasks and create tasks via its command-line interface.
 - **Weather.** Use a saved city or your approximate location. The hover strip shows current temperature and a near-term chance of precipitation when available. Forecasts are provided by [Open-Meteo](https://open-meteo.com/).
-- **File Shelf.** Drop a file to keep a local copy. Unpinned copies are moved to Trash after 24 hours when Glance runs its cleanup.
+- **File Shelf.** Open the tray from the hover strip. Screenshot labels omit the Screenshot prefix. Hover over a filename to preview it, drag it out, or save a separate copy to Desktop. Unpinned copies of manually dropped files move to Trash after 24 hours.
 - **Presentation Mode.** Manually hide the drawer and meeting cues during screen sharing or presentations. Optional detection covers specific app states, with availability depending on permissions and the meeting client.
+
+## Route screenshots to Glance
+
+Choose **Open Screenshot Folder** from the Glance menu. Press `⌘⇧5`, then use **Options → Other Location…** to select `~/Library/Application Support/Glance/Screenshots`. Glance reads images in this dedicated folder and moves unpinned captures to Trash after the local day ends. Screen recordings may share the destination and are left in the folder. Desktop copies are separate from shelf cleanup.
 
 ## Permissions and data
 

@@ -2,6 +2,7 @@ import AppKit
 import EventKit
 import CoreLocation
 import SwiftUI
+import ImageIO
 
 enum Page { case summary, month, weather, agenda, shelf, newEvent, newReminder }
 
@@ -255,6 +256,72 @@ struct Theme {
     var changePage: ((Page) -> Void)?
     let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Glance/Shelf", isDirectory: true)
+    static let screenshotFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Glance/Screenshots", isDirectory: true)
+    @Published var shelfMessage: String?
+    var resizeShelfPreview: ((Bool) -> Void)?
+
+    nonisolated static func shelfName(for file: URL) -> String {
+        let name = file.lastPathComponent
+        guard isScreenshotImage(file),
+              let prefix = name.range(of: #"^(?:screen[ -]?shot|截屏|截图)\s+(?=[^\s.])"#,
+                                            options: [.regularExpression, .caseInsensitive])
+        else { return name }
+        return String(name[prefix.upperBound...])
+    }
+
+    nonisolated static func shelfThumbnail(_ file: URL) -> CGImage? {
+        guard isScreenshotImage(file),
+              let source = CGImageSourceCreateWithURL(file as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)
+        else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 700
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+
+    private func isScreenshot(_ url: URL) -> Bool {
+        url.deletingLastPathComponent().standardizedFileURL.path == Self.screenshotFolder.standardizedFileURL.path
+    }
+
+    nonisolated static func isScreenshotImage(_ url: URL) -> Bool {
+        ["png", "jpg", "jpeg", "heic", "heif", "tiff", "gif", "pdf", "bmp"].contains(url.pathExtension.lowercased())
+    }
+
+    nonisolated static func saveDesktopCopy(of source: URL, to desktop: URL) throws -> URL {
+        let manager = FileManager.default
+        let filename = Self.shelfName(for: source) as NSString
+        let stem = filename.deletingPathExtension
+        let suffix = filename.pathExtension
+        for index in 1...1000 {
+            let name = index == 1 ? stem : "\(stem) \(index)"
+            let target = desktop.appendingPathComponent(suffix.isEmpty ? name : name + "." + suffix)
+            do {
+                try manager.copyItem(at: source, to: target)
+                return target
+            } catch let error as CocoaError where error.code == .fileWriteFileExists { continue }
+        }
+        throw CocoaError(.fileWriteFileExists)
+    }
+
+    func saveToDesktop(_ file: URL) {
+        guard let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first else { return }
+        do {
+            _ = try Self.saveDesktopCopy(of: file, to: desktop)
+            shelfMessage = "Saved a copy to Desktop."
+        } catch {
+            shelfMessage = "Could not copy to Desktop. Check access in System Settings."
+        }
+    }
+
+    private func keepKey(_ entry: URL) -> String { "keep-" + entry.lastPathComponent }
+
+    func isKept(_ entry: URL) -> Bool {
+        UserDefaults.standard.bool(forKey: keepKey(entry))
+    }
+
     var upcoming: [AgendaItem] {
         let now = Date()
         return agenda.filter { $0.timed && $0.date >= now }
@@ -613,16 +680,28 @@ struct Theme {
 
     func refreshShelf() {
         let manager = FileManager.default
-        let entries = (try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey], options: [.skipsHiddenFiles])) ?? []
-        files = entries.filter { entry in
-            let stamp = (try? entry.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? Date()
-            let retained = UserDefaults.standard.bool(forKey: "keep-" + entry.lastPathComponent)
-            if !retained && Date().timeIntervalSince(stamp) >= 86400 {
-                do { try manager.trashItem(at: entry, resultingItemURL: nil); return false }
-                catch { return true }
-            }
-            return true
+        let keys: Set<URLResourceKey> = [.creationDateKey, .contentModificationDateKey, .isRegularFileKey, .isSymbolicLinkKey]
+        let shelf = (try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])) ?? []
+        let shots = (try? manager.contentsOfDirectory(at: Self.screenshotFolder, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])) ?? []
+        let screenshots = shots.filter { file in
+            guard Self.isScreenshotImage(file), let values = try? file.resourceValues(forKeys: keys) else { return false }
+            return values.isRegularFile == true && values.isSymbolicLink != true
         }
+        let now = Date()
+        files = (shelf + screenshots).compactMap { entry -> (URL, Date)? in
+            let values = try? entry.resourceValues(forKeys: keys)
+            let stamp = values?.creationDate ?? values?.contentModificationDate ?? now
+            let expired = isScreenshot(entry) ? !Calendar.current.isDate(stamp, inSameDayAs: now) && stamp < now
+                                               : now.timeIntervalSince(stamp) >= 86400
+            if expired && !isKept(entry) {
+                // Leave a screenshot saved just before midnight alone while macOS could still be writing it.
+                if !isScreenshot(entry) || now.timeIntervalSince(values?.contentModificationDate ?? stamp) > 15 {
+                    do { try manager.trashItem(at: entry, resultingItemURL: nil); return nil }
+                    catch { }
+                }
+            }
+            return (entry, stamp)
+        }.sorted { $0.1 > $1.1 }.map(\.0)
     }
 
     func receive(_ urls: [URL]) {
@@ -639,12 +718,12 @@ struct Theme {
     }
 
     func payload(_ entry: URL) -> URL? {
-        try? FileManager.default.contentsOfDirectory(at: entry, includingPropertiesForKeys: nil).first
+        if isScreenshot(entry) { return entry }
+        return try? FileManager.default.contentsOfDirectory(at: entry, includingPropertiesForKeys: nil).first
     }
 
     func pin(_ entry: URL) {
-        let key = "keep-" + entry.lastPathComponent
-        UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: key), forKey: key)
+        UserDefaults.standard.set(!isKept(entry), forKey: keepKey(entry))
         objectWillChange.send()
     }
 }
@@ -652,6 +731,8 @@ struct Theme {
 struct DrawerView: View {
     @ObservedObject var model: Drawer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var previewFile: URL?
+    @State private var thumbnail: CGImage?
     private var calendar: Calendar {
         var result = Calendar.current
         result.firstWeekday = 2
@@ -693,6 +774,14 @@ struct DrawerView: View {
                         }
                     }
                     Spacer(minLength: 0)
+                    Button { go(.shelf) } label: {
+                        Image(systemName: model.files.isEmpty ? "tray" : "tray.fill")
+                            .frame(width: 22, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .help("File Shelf")
+                    .accessibilityLabel("Open File Shelf")
+                    .foregroundStyle(model.files.isEmpty ? Color.secondary : Color.cyan)
                 }
                 .frame(height: 24)
                 .overlay(alignment: .topLeading) {
@@ -897,17 +986,62 @@ struct DrawerView: View {
                 if model.agenda.count > 5 { Text("Scroll for more").font(.system(size: 10)).foregroundStyle(.secondary) }
             }
         case .shelf:
-            if model.files.isEmpty { Text("Drop a file to hold it for 24 hours").foregroundStyle(.secondary) }
-            ForEach(Array(model.files.prefix(5)), id: \.self) { entry in
-                if let file = model.payload(entry) {
-                    HStack {
-                        Button(file.lastPathComponent) { NSWorkspace.shared.open(file) }
-                            .lineLimit(1).draggable(file)
-                        Spacer()
-                        Button(UserDefaults.standard.bool(forKey: "keep-" + entry.lastPathComponent) ? "Kept" : "Keep") { model.pin(entry) }
+            if model.files.isEmpty { Text("No files yet. Take a screenshot or drop a file onto the notch.").foregroundStyle(.secondary) }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    ForEach(model.files, id: \.self) { entry in
+                        if let file = model.payload(entry) {
+                            HStack {
+                                Button(Drawer.shelfName(for: file)) { NSWorkspace.shared.open(file) }
+                                    .lineLimit(1)
+                                    .draggable(file)
+                                    .onHover { hovered in
+                                        if hovered && Drawer.isScreenshotImage(file) {
+                                            thumbnail = nil
+                                            previewFile = file
+                                        } else if !hovered && previewFile == file {
+                                            previewFile = nil
+                                            thumbnail = nil
+                                        }
+                                    }
+                                Spacer()
+                                Button {
+                                    model.saveToDesktop(file)
+                                } label: { Image(systemName: "arrow.down.to.line") }
+                                .help("Save a copy to Desktop")
+                                .accessibilityLabel("Save a copy to Desktop")
+                                Button(model.isKept(entry) ? "Kept" : "Keep") { model.pin(entry) }
+                            }
+                        }
                     }
                 }
             }
+            .frame(maxHeight: 112)
+            if previewFile != nil {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.06))
+                    if let thumbnail {
+                        Image(decorative: thumbnail, scale: 1)
+                            .resizable()
+                            .scaledToFit()
+                            .padding(4)
+                            .accessibilityLabel("Screenshot preview")
+                    } else {
+                        Image(systemName: "photo").foregroundStyle(.secondary)
+                    }
+                }
+                .frame(height: 128)
+            }
+            Color.clear.frame(height: 0)
+                .task(id: previewFile) {
+                    guard let file = previewFile else { return }
+                    let image = await Task.detached(priority: .userInitiated) { Drawer.shelfThumbnail(file) }.value
+                    guard !Task.isCancelled, previewFile == file else { return }
+                    thumbnail = image
+                }
+                .onChange(of: previewFile) { _, file in model.resizeShelfPreview?(file != nil) }
+                .onDisappear { previewFile = nil; thumbnail = nil }
+            if let message = model.shelfMessage { Text(message).font(.system(size: 10)).foregroundStyle(.secondary) }
         case .newEvent:
             if !model.calendarConnected {
                 Button(model.connectingCalendar ? "Waiting for Calendar permission…" : "Connect Calendar") {
@@ -1188,6 +1322,13 @@ final class DrawerPanel: NSPanel {
             self?.hide()
             NSWorkspace.shared.openApplication(at: url, configuration: .init())
         }
+        model.resizeShelfPreview = { [weak self] open in
+            guard let self, self.panel.isVisible, self.model.page == .shelf else { return }
+            let frame = self.panel.frame
+            let height: CGFloat = open ? 323 : 187
+            self.panel.setFrame(CGRect(x: frame.minX, y: frame.maxY - height, width: frame.width, height: height),
+                                display: true)
+        }
         model.editCity = { [weak self] in self?.setCity() }
         model.changeWeather = { [weak self] choice in
             self?.model.selectWeather(choice)
@@ -1230,6 +1371,7 @@ final class DrawerPanel: NSPanel {
         let menu = NSMenu()
         menu.addItem(withTitle: "Open Drawer", action: #selector(openFromMenu), keyEquivalent: "").target = self
         menu.addItem(withTitle: "File Shelf", action: #selector(openShelf), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Open Screenshot Folder", action: #selector(openScreenshotFolder), keyEquivalent: "").target = self
         let privacy = menu.addItem(withTitle: "Presentation Mode", action: #selector(togglePresentation), keyEquivalent: "")
         privacy.target = self; privacy.state = presenting ? .on : .off
         let automatic = menu.addItem(withTitle: "Detect Meetings and Slide Shows", action: #selector(toggleAppSignals), keyEquivalent: "")
@@ -1605,8 +1747,9 @@ final class DrawerPanel: NSPanel {
             pinned = true
             model.beginReminder()
         }
+        if page == .shelf && !launchTest { model.refreshShelf() }
         model.page = page
-        let heights: [Page: CGFloat] = [.summary: 65, .month: 249, .weather: 133, .agenda: 246, .shelf: 166, .newEvent: 255, .newReminder: 227]
+        let heights: [Page: CGFloat] = [.summary: 65, .month: 249, .weather: 133, .agenda: 246, .shelf: 187, .newEvent: 255, .newReminder: 227]
         let size = CGSize(width: 365, height: heights[page]!)
         let frame = CGRect(x: anchorFrame.midX - size.width / 2, y: anchorFrame.minY - size.height + 12, width: size.width, height: size.height)
         panel.setFrame(frame, display: true)
@@ -1615,6 +1758,17 @@ final class DrawerPanel: NSPanel {
     }
 
     @objc private func openFromMenu() { pinned = true; show(.summary, explicit: true); if panel.isVisible { model.greet() } }
+    @objc private func openScreenshotFolder() {
+        let folder = Drawer.screenshotFolder
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            NSWorkspace.shared.open(folder)
+        } catch {
+            model.shelfMessage = "Could not open the screenshot folder."
+            openShelf()
+        }
+    }
+
     @objc private func openShelf() { pinned = true; model.refreshShelf(); show(.shelf) }
     @objc private func togglePresentation() { presenting.toggle(); UserDefaults.standard.set(presenting, forKey: "presentationMode"); if presenting { suppressWindows() }; rebuildMenu() }
     @objc private func setBirthday() {
@@ -1751,7 +1905,32 @@ if CommandLine.arguments.contains("--self-test") {
     precondition(MeetingCue.at(secondsLeft: 180) == .join)
     precondition(MeetingCue.at(secondsLeft: 1) == .join)
     precondition(MeetingCue.at(secondsLeft: 0) == nil)
-    print("Forecast, event range, six meeting platforms, and countdown timing passed")
+    try {
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let source = scratch.appendingPathComponent("Screenshot.png")
+        let contents = Data([1, 2, 3])
+        try contents.write(to: source)
+        let copy = try Drawer.saveDesktopCopy(of: source, to: scratch)
+        precondition(copy.lastPathComponent == "Screenshot 2.png")
+        let restored = try Data(contentsOf: copy)
+        precondition(restored == contents)
+        precondition(FileManager.default.fileExists(atPath: source.path))
+        let capture = scratch.appendingPathComponent("Screenshot 2026-12-07 at 14.30.00.png")
+        precondition(Drawer.shelfName(for: capture) == "2026-12-07 at 14.30.00.png")
+        precondition(Drawer.shelfName(for: scratch.appendingPathComponent("My screenshot.png")) == "My screenshot.png")
+        let tinyImage = NSImage(size: NSSize(width: 24, height: 24), flipped: false) { rect in
+            NSColor.blue.setFill()
+            rect.fill()
+            return true
+        }
+        try tinyImage.tiffRepresentation!.write(to: capture)
+        precondition(Drawer.shelfThumbnail(capture)?.width == 24)
+        precondition(Drawer.isScreenshotImage(source))
+        precondition(!Drawer.isScreenshotImage(scratch.appendingPathComponent("Recording.mov")))
+    }()
+    print("Forecast, event range, meeting links and timing, and File Shelf checks passed")
 } else {
     MainActor.assumeIsolated {
         let application = NSApplication.shared
