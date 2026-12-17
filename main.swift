@@ -1,5 +1,6 @@
 import AppKit
 import EventKit
+import ServiceManagement
 import CoreLocation
 import SwiftUI
 import ImageIO
@@ -1410,6 +1411,9 @@ final class DrawerPanel: NSPanel {
         weather.submenu = locations
         menu.addItem(weather)
         menu.addItem(withTitle: "Birthday…", action: #selector(setBirthday), keyEquivalent: "").target = self
+        let login = menu.addItem(withTitle: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+        login.target = self
+        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(withTitle: "Quit Glance", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         status.menu = menu
     }
@@ -1770,6 +1774,22 @@ final class DrawerPanel: NSPanel {
     }
 
     @objc private func openShelf() { pinned = true; model.refreshShelf(); show(.shelf) }
+    @objc private func toggleLaunchAtLogin() {
+        do {
+            if SMAppService.mainApp.status == .enabled {
+                try SMAppService.mainApp.unregister()
+            } else {
+                try SMAppService.mainApp.register()
+            }
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Couldn't change Launch at Login"
+            alert.informativeText = "\(error.localizedDescription)\n\nMove Glance.app to /Applications and try again."
+            alert.runModal()
+        }
+        rebuildMenu()
+    }
+
     @objc private func togglePresentation() { presenting.toggle(); UserDefaults.standard.set(presenting, forKey: "presentationMode"); if presenting { suppressWindows() }; rebuildMenu() }
     @objc private func setBirthday() {
         let alert = NSAlert()
